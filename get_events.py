@@ -44,6 +44,8 @@ def get_events(user_email: str, start_datetime: str, end_datetime: str) -> list:
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
+        # 付けないと時刻が UTC で返り、日本時間と9時間ずれる
+        "Prefer": 'outlook.timezone="Tokyo Standard Time"',
     }
     params = {
         "startDateTime": start_datetime,          # 取得開始日時

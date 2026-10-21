@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
-#   "mcp[cli]",
+#   "mcp[cli]>=2,<3",
 #   "requests",
 #   "python-dotenv",
 # ]
@@ -10,7 +10,7 @@
 import os
 import requests
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # .env ファイルから環境変数を読み込む
 load_dotenv()
@@ -20,7 +20,7 @@ TENANT_ID = os.getenv("TENANT_ID")
 CLIENT_SECRET = os.getenv("CLIENT_SECRET")
 USER_EMAIL = os.getenv("SENDER_EMAIL")
 
-mcp = FastMCP("Outlook Calendar & Mail")
+mcp = MCPServer("Outlook Calendar & Mail")
 
 
 def get_access_token() -> str:
@@ -110,6 +110,8 @@ def get_events(start_datetime: str, end_datetime: str) -> list[dict]:
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
+        # 付けないと時刻が UTC で返り、日本時間と9時間ずれる
+        "Prefer": 'outlook.timezone="Tokyo Standard Time"',
     }
     params = {
         "startDateTime": start_datetime,
