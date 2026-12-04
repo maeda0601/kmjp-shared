@@ -1,4 +1,6 @@
 import os
+from datetime import datetime, timedelta, timezone
+
 import requests
 from dotenv import load_dotenv
 
@@ -10,6 +12,22 @@ CLIENT_ID = os.getenv("CLIENT_ID")        # アプリケーション (クライ�
 TENANT_ID = os.getenv("TENANT_ID")        # ディレクトリ (テナント) ID
 CLIENT_SECRET = os.getenv("CLIENT_SECRET") # クライアントシークレット
 USER_EMAIL = os.getenv("SENDER_EMAIL")     # カレンダーを取得する対象ユーザーのメールアドレス
+
+# calendarView の期間に付ける日本時間（夏時間は無いので固定の +09:00 でよい）
+JST = timezone(timedelta(hours=9))
+
+
+def to_range_param(value: str) -> str:
+    """
+    calendarView の期間に渡す値にする（オフセットが無ければ日本時間の +09:00 を付ける）。
+    Graph は期間のオフセットが無いと UTC として解釈し、Prefer: outlook.timezone は期間の解釈には効かない
+    （効くのは返る時刻だけ）。付けないと 9 時間後ろの期間を見てしまう（2026-12-04 に AI秘書で実測）。
+    日付だけ（"2026-12-04"）なら、その日の 0:00 にする。読めない値は ValueError。
+    """
+    parsed = datetime.fromisoformat(value.strip())
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=JST)
+    return parsed.isoformat(timespec="seconds")
 
 
 def get_access_token() -> str:
@@ -48,8 +66,8 @@ def get_events(user_email: str, start_datetime: str, end_datetime: str) -> list:
         "Prefer": 'outlook.timezone="Tokyo Standard Time"',
     }
     params = {
-        "startDateTime": start_datetime,          # 取得開始日時
-        "endDateTime": end_datetime,              # 取得終了日時
+        "startDateTime": to_range_param(start_datetime),  # 取得開始日時（オフセットなしは日本時間）
+        "endDateTime": to_range_param(end_datetime),      # 取得終了日時（オフセットなしは日本時間）
         "$select": "subject,start,end,location,organizer",  # 取得するフィールドを絞る
         "$orderby": "start/dateTime",             # 開始日時の昇順で並べる
         "$top": 50,                               # 1 回のリクエストで最大 50 件取得
