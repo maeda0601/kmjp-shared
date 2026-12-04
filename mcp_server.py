@@ -1,16 +1,34 @@
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
-#   "mcp[cli]",
+#   "mcp[cli]>=2,<3",
 #   "requests",
 #   "python-dotenv",
 # ]
 # ///
 
 import os
+from datetime import datetime, timedelta, timezone
+
 import requests
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+
+# calendarView の期間に付ける日本時間（夏時間は無いので固定の +09:00 でよい）
+JST = timezone(timedelta(hours=9))
+
+
+def to_range_param(value: str) -> str:
+    """calendarView の期間に渡す値にする（オフセットが無ければ日本時間の +09:00 を付ける）。
+
+    Graph は期間のオフセットが無いと UTC として解釈し、Prefer: outlook.timezone は期間の解釈には効かない
+    （効くのは返る時刻だけ）。付けないと 9 時間後ろの期間を見てしまう（2026-12-04 に AI秘書で実測）。
+    日付だけ（"2026-12-04"）なら、その日の 0:00 にする。読めない値は ValueError。
+    """
+    parsed = datetime.fromisoformat(value.strip())
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=JST)
+    return parsed.isoformat(timespec="seconds")
 
 # .env ファイルから環境変数を読み込む
 load_dotenv()
@@ -20,7 +38,7 @@ TENANT_ID = os.getenv("TENANT_ID")
 CLIENT_SECRET = os.getenv("CLIENT_SECRET")
 USER_EMAIL = os.getenv("SENDER_EMAIL")
 
-mcp = FastMCP("Outlook Calendar & Mail")
+mcp = MCPServer("Outlook Calendar & Mail")
 
 
 def get_access_token() -> str:
@@ -101,8 +119,8 @@ def get_events(start_datetime: str, end_datetime: str) -> list[dict]:
     指定期間のOutlookカレンダーイベントを取得する。
 
     Parameters:
-    - start_datetime: 取得開始日時（ISO 8601形式, 例: "2026-04-01T00:00:00"）
-    - end_datetime: 取得終了日時（ISO 8601形式, 例: "2026-04-30T23:59:59"）
+    - start_datetime: 取得開始日時（ISO 8601形式, 例: "2026-04-01T00:00:00"）。オフセットが無ければ日本時間とみなす
+    - end_datetime: 取得終了日時（ISO 8601形式, 例: "2026-04-30T23:59:59"）。オフセットが無ければ日本時間とみなす
     """
     access_token = get_access_token()
 
@@ -110,10 +128,13 @@ def get_events(start_datetime: str, end_datetime: str) -> list[dict]:
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
+        # 付けないと時刻が UTC で返り、日本時間と9時間ずれる
+        "Prefer": 'outlook.timezone="Tokyo Standard Time"',
     }
     params = {
-        "startDateTime": start_datetime,
-        "endDateTime": end_datetime,
+        # 期間は Prefer ヘッダでは日本時間にならないため、オフセットを付けて渡す
+        "startDateTime": to_range_param(start_datetime),
+        "endDateTime": to_range_param(end_datetime),
         "$select": "subject,start,end,location,organizer",
         "$orderby": "start/dateTime",
         "$top": 50,
